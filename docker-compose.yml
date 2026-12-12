@@ -9,5 +9,15 @@ services:
     volumes:
       - kairo-data:/data
     restart: unless-stopped
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+    restart: unless-stopped
 volumes:
   kairo-data:
