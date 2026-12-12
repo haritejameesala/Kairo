@@ -26,3 +26,17 @@ def calculator(expression: str) -> str:
 
 def current_time() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+TOOL_SCHEMAS = [
+    {"type": "function", "function": {"name": "calculator", "description": "Evaluate basic arithmetic. No variables or code execution.", "parameters": {"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"]}}},
+    {"type": "function", "function": {"name": "current_time", "description": "Return the current UTC time.", "parameters": {"type": "object", "properties": {}, "required": []}}},
+]
+
+
+def execute_tool(name: str, arguments: dict) -> str:
+    if name == "calculator":
+        return calculator(arguments["expression"])
+    if name == "current_time":
+        return current_time()
+    raise ValueError("Tool is not registered")
