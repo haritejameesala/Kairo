@@ -48,7 +48,7 @@ class ComposioConnection(Base):
     __tablename__ = "composio_connections"
     __table_args__ = (UniqueConstraint("user_id", "toolkit_slug", name="uq_user_toolkit"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
     auth_config_cache_id: Mapped[int] = mapped_column(Integer)
     toolkit_slug: Mapped[str] = mapped_column(String(128), index=True)
     composio_connected_account_id: Mapped[str] = mapped_column(String(128))
