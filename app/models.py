@@ -35,3 +35,21 @@ class EmailCode(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AuthConfigCache(Base):
+    __tablename__ = "composio_auth_config_cache"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    toolkit_slug: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    composio_auth_config_id: Mapped[str] = mapped_column(String(128))
+    auth_scheme: Mapped[str] = mapped_column(String(64), default="NO_AUTH")
+
+class ComposioConnection(Base):
+    __tablename__ = "composio_connections"
+    __table_args__ = (UniqueConstraint("user_id", "toolkit_slug", name="uq_user_toolkit"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    auth_config_cache_id: Mapped[int] = mapped_column(Integer)
+    toolkit_slug: Mapped[str] = mapped_column(String(128), index=True)
+    composio_connected_account_id: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(32), default="INITIATED")
