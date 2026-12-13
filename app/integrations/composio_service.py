@@ -175,7 +175,7 @@ class ComposioService:
                     cached.composio_auth_config_id,
                 )
                 await db.execute(
-                    ComposioComposioConnection.__table__.delete().where(
+                    ComposioConnection.__table__.delete().where(
                         ComposioConnection.auth_config_cache_id == cached.id
                     )
                 )
