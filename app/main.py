@@ -11,23 +11,29 @@ from app.models import ProviderConnection
 from app.providers import ModelConfig, config_from_connection, validate_connection
 from app.schemas import AgentRunRequest, AgentRunResponse, ProviderConnectRequest, ProviderConnectionResponse
 from app.security import encrypt_secret
+from contextlib import asynccontextmanager
+from composio import AsyncComposio
 from app.auth import router as auth_router
-from app.integrations.connections import router as composio_connections_router
-from app.integrations.tools import router as composio_tools_router
+from app.integrations.composio import router as composio_router
 
 settings = get_settings()
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
     await init_db()
-    yield
+    composio_client = AsyncComposio(api_key=settings.composio_api_key) if settings.composio_api_key else None
+    app.state.composio = composio_client
+    try:
+        yield
+    finally:
+        if composio_client is not None:
+            await composio_client.aclose()
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", description="BYOK-first multi-agent runtime preview", lifespan=lifespan)
 app.include_router(auth_router)
-app.include_router(composio_connections_router)
-app.include_router(composio_tools_router)
+app.include_router(composio_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
