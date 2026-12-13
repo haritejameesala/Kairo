@@ -37,6 +37,7 @@ function dateLabel(s:string){return new Date(s+"T00:00:00").toLocaleDateString("
 export default function Home(){
 const [view,setView]=useState<View>("overview"),[courses,setCourses]=useState<Course[]>(initialCourses),[tasks,setTasks]=useState<Task[]>(initialTasks),[materials,setMaterials]=useState<Material[]>(initialMaterials);
 const [active,setActive]=useState("all"),[modal,setModal]=useState<"course"|"upload"|null>(null),[toast,setToast]=useState(""),[q,setQ]=useState(""),[newCourse,setNewCourse]=useState({code:"",name:"",professor:""}),[uploadCourse,setUploadCourse]=useState("cs201"),[uploadKind,setUploadKind]=useState("Question paper"),[files,setFiles]=useState<File[]>([]),[qi,setQi]=useState(0),[answer,setAnswer]=useState<number|null>(null),[score,setScore]=useState<number|null>(null),[ready,setReady]=useState(false);
+useEffect(()=>{if(!sessionStorage.getItem("kairo_access_token")){window.location.replace("/login");return;}},[]);
 useEffect(()=>{setCourses(load("kairo-courses",initialCourses));setTasks(load("kairo-tasks",initialTasks));setMaterials(load("kairo-materials",initialMaterials));setReady(true);},[]);
 useEffect(()=>{if(ready){localStorage.setItem("kairo-courses",JSON.stringify(courses));localStorage.setItem("kairo-tasks",JSON.stringify(tasks));localStorage.setItem("kairo-materials",JSON.stringify(materials));}},[courses,tasks,materials,ready]);
 function notice(s:string){setToast(s);window.setTimeout(()=>setToast(""),3200);}
