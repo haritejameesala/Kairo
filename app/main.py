@@ -10,6 +10,7 @@ from app.models import ProviderConnection
 from app.providers import ModelConfig, config_from_connection, validate_connection
 from app.schemas import AgentRunRequest, AgentRunResponse, ProviderConnectRequest, ProviderConnectionResponse
 from app.security import encrypt_secret
+from app.auth import router as auth_router
 
 settings = get_settings()
 
@@ -21,6 +22,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", description="BYOK-first multi-agent runtime preview", lifespan=lifespan)
+app.include_router(auth_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
