@@ -177,14 +177,16 @@ export async function deleteLocalDocument(
 
   await kairoDb.transaction(
     "rw",
-    kairoDb.documents,
-    kairoDb.documentVersions,
-    kairoDb.documentFiles,
-    kairoDb.documentPages,
-    kairoDb.chunks,
-    kairoDb.questions,
-    kairoDb.ingestionJobs,
-    kairoDb.syncRecords,
+    [
+      kairoDb.documents,
+      kairoDb.documentVersions,
+      kairoDb.documentFiles,
+      kairoDb.documentPages,
+      kairoDb.chunks,
+      kairoDb.questions,
+      kairoDb.ingestionJobs,
+      kairoDb.syncRecords,
+    ],
     async () => {
       await kairoDb.documents.delete(documentId);
       await kairoDb.documentVersions.bulkDelete(versionIds);
