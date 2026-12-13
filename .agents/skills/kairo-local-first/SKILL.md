@@ -38,3 +38,9 @@ KAIRO is a university-student Exam Intelligence Platform. Its differentiator is 
 - Add tests for data isolation, migrations, sync conflict handling, embedding compatibility and exam scoring as the relevant layers are implemented.
 - Never claim tests/builds passed unless actually run.
 - When the user repeatedly corrects a project rule or explicitly asks to codify it, update this skill with the new rule and follow it in later KAIRO work.
+
+
+## CI and deployment verification rule
+- After every code change, inspect the actual GitHub checks and deployment build logs for the latest commit; do not infer build success from a green unrelated check or from source review alone.
+- Treat canceled deployments separately from failed builds. Read the exact build error, fix it on the same feature branch, and trigger/inspect a fresh preview build.
+- Never tell the user a change is complete or merge-ready until the relevant build and tests have actually passed. If a build is still running, report it as pending.
