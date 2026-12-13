@@ -19,7 +19,7 @@ declare global {
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
-type Mode = "password" | "code" | "register";
+type Mode = "password" | "code" | "register" | "reset";
 
 export default function LoginPage() {
   const [mode, setMode] = useState<Mode>("password");
@@ -134,13 +134,13 @@ export default function LoginPage() {
           {mode === "register" && <label>YOUR NAME<input value={name} onChange={e => setName(e.target.value)} placeholder="Full name" autoComplete="name" required /></label>}
           <label>EMAIL ADDRESS<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required /></label>
           {mode === "password" && <label>PASSWORD<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Your password" autoComplete="current-password" required /></label>}
-          {mode === "register" && <label>PASSWORD <span className="optional">(optional for passwordless sign-in)</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 10 characters" autoComplete="new-password" minLength={10} /></label>}
+          {(mode === "register" || mode === "reset") && <label>{mode === "reset" ? "NEW PASSWORD" : "PASSWORD"} <span className="optional">{mode === "register" ? "(optional for passwordless sign-in)" : ""}</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 10 characters" autoComplete="new-password" minLength={10} required={mode === "reset"} /></label>}
           {mode !== "password" && codeSent && <label>6-DIGIT VERIFICATION CODE<input value={code} onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" pattern="[0-9]{6}" placeholder="000000" required /></label>}
           {error && <p className="auth-error">{error}</p>}
           {message && <p className="auth-message">{message}</p>}
           {mode !== "password" && codeSent ? <button className="auth-submit" disabled={busy || code.length !== 6}>{busy ? "Please wait…" : "Verify email and continue"}</button> :
             <button className="auth-submit" disabled={busy || (mode === "password" && !password)}>{busy ? "Please wait…" : mode === "password" ? "Sign in" : "Send verification code"}</button>}
-          {mode !== "password" && codeSent && <button type="button" className="resend" disabled={busy} onClick={sendCode}>Resend code</button>}
+          {mode !== "password" && codeSent && mode !== "reset" && <button type="button" className="resend" disabled={busy} onClick={sendCode}>Resend code</button>}\n          {mode === "password" && <button type="button" className="resend" onClick={() => choose("reset")}>Forgot password?</button>}\n          {mode === "reset" && <button type="button" className="resend" onClick={() => choose("password")}>Back to sign in</button>}
         </form>
         <p className="auth-foot">By continuing, you agree to use KAIRO responsibly. Any valid email domain is supported.</p>
       </section>
