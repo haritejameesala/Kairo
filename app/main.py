@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
@@ -26,10 +27,14 @@ app.include_router(auth_router)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
-async def workspace_scope(x_workspace_id: str = Header(..., alias="X-Workspace-ID")) -> str:
-    if not x_workspace_id or len(x_workspace_id) > 128:
-        raise HTTPException(400, "Invalid workspace identifier")
-    return x_workspace_id
+async def workspace_scope(authorization: str | None = Header(default=None)) -> str:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Authentication required")
+    try:
+        claims = jwt.decode(authorization.split(" ", 1)[1], settings.auth_jwt_secret, algorithms=["HS256"])
+        return str(claims["sub"])
+    except (jwt.PyJWTError, KeyError) as exc:
+        raise HTTPException(401, "Session expired or invalid") from exc
 
 
 async def api_guard(x_kairo_token: str | None = Header(default=None, alias="X-Kairo-Token")) -> None:
