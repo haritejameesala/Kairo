@@ -89,25 +89,3 @@ async def start_oauth(body: ProvisionRequest, user: AuthUser = Depends(get_curre
     result = await ComposioService.initiate_oauth_connection(identity, body.toolkit_slug.lower().strip(), db)
     return OAuthResponse(**result)
 
-class ExecuteRequest(BaseModel):
-    tool_slug: str = Field(min_length=2, max_length=160)
-    arguments: dict = Field(default_factory=dict)
-
-@router.post("/execute")
-async def execute_tool(body: ExecuteRequest, user: AuthUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    identity = await _composio_identity(user, db)
-    try:
-        data = ComposioService.execute_tool(body.tool_slug, identity, body.arguments)
-        return {"success": True, "data": data}
-    except RuntimeError as exc:
-        raise HTTPException(502, "Composio tool execution failed") from exc
-
-@router.delete("/connections/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_connection(connection_id: int, user: AuthUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    identity = await _composio_identity(user, db)
-    row = await db.scalar(select(ComposioConnection).where(ComposioConnection.id == connection_id, ComposioConnection.user_id == identity))
-    if row is None:
-        raise HTTPException(404, "Connection not found")
-    await db.delete(row)
-    await db.commit()
-    return Response(status_code=204)
