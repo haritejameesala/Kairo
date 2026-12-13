@@ -193,8 +193,7 @@ async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depen
     await db.commit()
     return {"message": "Password updated. You can now sign in."}
 
-@router.get("/me")
-async def current_user(authorization: str | None = Header(default=None)):
+async def get_current_user(authorization: str | None = Header(default=None), db: AsyncSession = Depends(get_db)) -> AuthUser:
     s = get_settings()
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "Authentication required")
@@ -205,4 +204,11 @@ async def current_user(authorization: str | None = Header(default=None)):
         claims = jwt.decode(token, s.auth_jwt_secret, algorithms=["HS256"])
     except jwt.PyJWTError as exc:
         raise HTTPException(401, "Session expired or invalid") from exc
-    return {"id": int(claims["sub"]), "email": claims["email"]}
+    user = await db.get(AuthUser, int(claims["sub"]))
+    if not user or not user.email_verified:
+        raise HTTPException(401, "Account is unavailable")
+    return user
+
+@router.get("/me")
+async def current_user_profile(user: AuthUser = Depends(get_current_user)):
+    return {"id": user.id, "email": user.email, "name": user.name, "email_verified": user.email_verified}
