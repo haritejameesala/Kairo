@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from_email: str = ""
     google_client_id: str = ""
+    composio_api_key: str = ""
+    composio_oauth_callback_url: str = "http://localhost:3000/connections"
 
     @property
     def cors_origin_list(self) -> list[str]:
