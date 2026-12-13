@@ -13,7 +13,7 @@ export type ProcessingStatus = "queued" | "processing" | "completed" | "failed";
 export type StorageProvider = "indexeddb" | "google-drive";
 
 export interface StudentProfile {
-  id: "current";
+  id: string;
   name: string;
   email?: string;
   institute?: string;
