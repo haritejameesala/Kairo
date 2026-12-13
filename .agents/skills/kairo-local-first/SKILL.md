@@ -44,3 +44,11 @@ KAIRO is a university-student Exam Intelligence Platform. Its differentiator is 
 - After every code change, inspect the actual GitHub checks and deployment build logs for the latest commit; do not infer build success from a green unrelated check or from source review alone.
 - Treat canceled deployments separately from failed builds. Read the exact build error, fix it on the same feature branch, and trigger/inspect a fresh preview build.
 - Never tell the user a change is complete or merge-ready until the relevant build and tests have actually passed. If a build is still running, report it as pending.
+
+
+## Student workspace integration rules
+- The dashboard must use Dexie as the source of truth; do not retain seeded/demo academic records or localStorage mirrors for courses, documents or study progress.
+- Resolve local profiles and workspaces using the authenticated student's normalized email; never use one global profile key shared by all browser accounts.
+- Onboarding collects name, institute, branch, current semester and academic year. Hide section selection for Chemical and Metallurgical branches. Keep prior semesters and their courses intact.
+- Persist original document Blobs in IndexedDB, not metadata alone. Clearly show queued/not-yet-analysed status until the worker pipeline exists.
+- Handle browser quota errors visibly; never silently upload student documents to KAIRO infrastructure.
