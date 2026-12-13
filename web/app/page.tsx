@@ -1,84 +1,72 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-type Provider = { provider: string; model: string; api_base?: string | null };
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-const options = [
-  { id: "groq", label: "Groq", model: "openai/gpt-oss-20b", placeholder: "gsk_..." },
-  { id: "openai", label: "OpenAI", model: "gpt-4o-mini", placeholder: "sk-..." },
-  { id: "anthropic", label: "Anthropic", model: "claude-3-5-haiku-latest", placeholder: "sk-ant-..." },
-  { id: "gemini", label: "Gemini", model: "gemini-2.0-flash", placeholder: "AIza..." },
-  { id: "ollama", label: "Ollama", model: "llama3.2:3b", placeholder: "ollama (local)" },
-  { id: "openai_compatible", label: "OpenAI-compatible", model: "provider/model", placeholder: "API key" },
-];
-
-export default function Home() {
-  const [workspace, setWorkspace] = useState("my-workspace");
-  const [provider, setProvider] = useState("groq");
-  const [model, setModel] = useState("openai/gpt-oss-20b");
-  const [apiKey, setApiKey] = useState("");
-  const [apiBase, setApiBase] = useState("");
-  const [connections, setConnections] = useState<Provider[]>([]);
-  const [message, setMessage] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-
-  async function refresh() {
-    const res = await fetch(`${API}/v1/workspaces/${encodeURIComponent(workspace)}/providers`, { headers: { "X-Workspace-ID": workspace } });
-    if (res.ok) setConnections(await res.json());
-  }
-  useEffect(() => { void refresh(); }, [workspace]);
-
-  async function connect(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setNotice("");
-    try {
-      const res = await fetch(`${API}/v1/workspaces/${encodeURIComponent(workspace)}/providers`, {
-        method: "POST", headers: { "Content-Type": "application/json", "X-Workspace-ID": workspace },
-        body: JSON.stringify({ provider, api_key: apiKey || "ollama", model, api_base: apiBase || null })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Connection failed");
-      setApiKey(""); setNotice(`${provider} connected. The key is not displayed again.`); await refresh();
-    } catch (err) { setNotice(err instanceof Error ? err.message : "Connection failed"); }
-    finally { setBusy(false); }
-  }
-
-  async function run(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setAnswer(""); setNotice("");
-    try {
-      const res = await fetch(`${API}/v1/agents/run`, { method: "POST", headers: { "Content-Type": "application/json", "X-Workspace-ID": workspace }, body: JSON.stringify({ message, provider }) });
-      const data = await res.json(); if (!res.ok) throw new Error(data.detail || "Run failed");
-      setAnswer(data.response); setNotice(`Completed via ${data.provider} / ${data.model} · ${data.selected_agent} · ${data.run_id}`);
-    } catch (err) { setNotice(err instanceof Error ? err.message : "Agent run failed"); }
-    finally { setBusy(false); }
-  }
-
-  async function disconnect(id: string) {
-    const res = await fetch(`${API}/v1/workspaces/${encodeURIComponent(workspace)}/providers/${id}`, { method: "DELETE", headers: { "X-Workspace-ID": workspace } });
-    if (res.ok) await refresh(); else setNotice("Could not disconnect provider");
-  }
-
-  return <main className="shell">
-    <header className="top"><div className="brand"><span className="mark">K</span><div><strong>Kairo</strong><small>OPEN-SOURCE AGENT RUNTIME</small></div></div><span className="pill">BYOK · SELF-HOSTABLE</span></header>
-    <section className="hero"><p className="eyebrow">YOUR MODELS. YOUR AGENTS. YOUR INFRASTRUCTURE.</p><h1>Build agents that<br/><em>work together.</em></h1><p className="sub">Connect your own model providers, orchestrate specialist agents, and keep control of your inference costs.</p></section>
-    <section className="workspace panel"><div><label>WORKSPACE</label><input value={workspace} onChange={e => setWorkspace(e.target.value)} placeholder="workspace-id"/></div><span className="hint">Provider connections are scoped to this workspace.</span></section>
-    <div className="columns">
-      <section className="panel"><div className="sectionHead"><div><p className="eyebrow">01 / MODEL ACCESS</p><h2>Connect a provider</h2></div><span className="count">{connections.length} CONNECTED</span></div>
-        <form onSubmit={connect} className="form"><label>PROVIDER<select value={provider} onChange={e => { const p = options.find(x => x.id === e.target.value)!; setProvider(p.id); setModel(p.model); setApiKey(""); }} >{options.map(x => <option value={x.id} key={x.id}>{x.label}</option>)}</select></label>
-          <label>MODEL ID<input value={model} onChange={e => setModel(e.target.value)} required/></label>
-          <label>API KEY<input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={options.find(x => x.id === provider)?.placeholder} autoComplete="off" required={provider !== "ollama"}/></label>
-          <label>API BASE URL <span className="optional">OPTIONAL</span><input value={apiBase} onChange={e => setApiBase(e.target.value)} placeholder={provider === "ollama" ? "http://localhost:11434" : "Provider default"}/></label>
-          <button disabled={busy}>{busy ? "Working…" : "Validate & connect"}</button>
-        </form>
-        <div className="connections"><h3>Connected providers</h3>{connections.length === 0 ? <p className="empty">No providers connected yet.</p> : connections.map(c => <div className="connection" key={c.provider}><div><strong>{c.provider}</strong><small>{c.model}</small></div><button className="quiet" onClick={() => disconnect(c.provider)}>Disconnect</button></div>)}</div>
-      </section>
-      <section className="panel"><div className="sectionHead"><div><p className="eyebrow">02 / ORCHESTRATION</p><h2>Run an agent</h2></div><span className="live">● READY</span></div>
-        <form onSubmit={run} className="form"><label>MODEL PROVIDER<select value={provider} onChange={e => setProvider(e.target.value)}>{connections.map(c => <option key={c.provider} value={c.provider}>{c.provider} · {c.model}</option>)}</select></label><label>YOUR TASK<textarea value={message} onChange={e => setMessage(e.target.value)} placeholder="Ask the agent to research, plan, explain or calculate…" rows={9} required/></label><button disabled={busy || !connections.some(c => c.provider === provider) || !message.trim()}>{busy ? "Running workflow…" : "Run agent →"}</button></form>
-        {answer && <div className="answer"><h3>Agent response</h3><p>{answer}</p></div>}
-      </section>
-    </div>
-    {notice && <div className="notice">{notice}</div>}
-    <footer><span>KAIRO · EARLY DEVELOPER PREVIEW</span><span>Never use this preview for public multi-user deployment without authentication and workspace authorization.</span></footer>
-  </main>;
+type Course={id:string;code:string;name:string;professor:string;exam:string;progress:number};
+type Task={id:string;course:string;title:string;minutes:number;done:boolean;day:string};
+type Material={id:string;course:string;name:string;kind:string;status:string};
+const initialCourses:Course[]=[
+{id:"cs201",code:"CS201",name:"Data Structures & Algorithms",professor:"Dr. R. Kumar",exam:"2027-01-12",progress:68},
+{id:"cs203",code:"CS203",name:"Database Management Systems",professor:"Dr. S. Priya",exam:"2027-01-16",progress:42},
+{id:"ma205",code:"MA205",name:"Probability & Statistics",professor:"Not specified",exam:"2027-01-20",progress:31}];
+const initialTasks:Task[]=[
+{id:"a",course:"cs201",title:"Revise BST operations and traversals",minutes:45,done:false,day:"Today"},
+{id:"b",course:"cs203",title:"Solve 8 SQL query problems",minutes:50,done:false,day:"Today"},
+{id:"c",course:"cs201",title:"Graph algorithms: BFS, DFS, shortest path",minutes:60,done:false,day:"Tomorrow"},
+{id:"d",course:"ma205",title:"Conditional probability problem set",minutes:40,done:false,day:"Tomorrow"},
+{id:"e",course:"cs201",title:"Spaced review: hashing",minutes:25,done:false,day:"Wed, 16 Dec"}];
+const initialMaterials:Material[]=[
+{id:"m1",course:"cs201",name:"CS201_Syllabus_2026.pdf",kind:"Syllabus",status:"Indexed"},
+{id:"m2",course:"cs201",name:"DSA_PYQ_Nov_2025.pdf",kind:"Question paper",status:"Indexed"},
+{id:"m3",course:"cs201",name:"Trees_and_Graphs_Notes.pptx",kind:"Lecture notes",status:"Indexed"},
+{id:"m4",course:"cs203",name:"DBMS_Syllabus.pdf",kind:"Syllabus",status:"Indexed"}];
+const topics=[
+{course:"cs201",name:"Trees & Binary Search Trees",freq:92,match:98,confidence:94,priority:"Critical",why:"Consistent appearances in recent papers and explicit current-syllabus coverage."},
+{course:"cs201",name:"Graph Algorithms",freq:86,match:100,confidence:91,priority:"Critical",why:"High-mark problems recur; lecture notes devote substantial coverage to this unit."},
+{course:"cs201",name:"Dynamic Programming",freq:74,match:100,confidence:87,priority:"High",why:"Repeated multi-step problems. Practise state definition and transitions."},
+{course:"cs201",name:"Hashing",freq:58,match:96,confidence:79,priority:"High",why:"Moderate recurrence with a clear syllabus match."},
+{course:"cs203",name:"Relational Algebra & SQL",freq:88,match:100,confidence:92,priority:"Critical",why:"Frequent query-writing questions align with the current syllabus."},
+{course:"cs203",name:"Normalization",freq:81,match:100,confidence:90,priority:"Critical",why:"Repeated decomposition and functional-dependency problems."},
+{course:"cs203",name:"Transactions & Concurrency",freq:64,match:95,confidence:78,priority:"High",why:"Regular conceptual and schedule-analysis questions."},
+{course:"ma205",name:"Probability Distributions",freq:76,match:100,confidence:82,priority:"High",why:"Core syllabus unit; practise selecting the correct distribution."},
+{course:"ma205",name:"Bayes' Theorem",freq:62,match:100,confidence:74,priority:"High",why:"Common application pattern. Work through conditional probability problems."}];
+const nav=[["overview","Overview","◫"],["courses","My courses","▤"],["materials","Materials","↥"],["insights","Exam intelligence","⌁"],["planner","Study planner","▦"],["practice","Practice","◎"]] as const;
+type View=typeof nav[number][0];
+const quiz=[{q:"Which traversal of a binary search tree produces keys in non-decreasing order?",o:["Preorder","Inorder","Postorder","Level order"],a:1,why:"Inorder visits left subtree, root, then right subtree; BST ordering makes the output sorted."},{q:"Expected search time in a well-distributed hash table with chaining and load factor α?",o:["O(log n)","O(α)","O(1 + α)","O(n log n)"],a:2,why:"Expected chaining search is O(1 + α), where α is the average chain length."},{q:"Which condition is required for Dijkstra's algorithm?",o:["All edge weights are non-negative","Graph must be a tree","Graph must be directed","All weights equal"],a:0,why:"Dijkstra's greedy choice is valid when edge weights are non-negative."}];
+function load<T,>(key:string,fallback:T):T{try{if(typeof window!=="undefined"){const s=localStorage.getItem(key);if(s)return JSON.parse(s) as T;}}catch{}return fallback;}
+function dateLabel(s:string){return new Date(s+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"});}
+export default function Home(){
+const [view,setView]=useState<View>("overview"),[courses,setCourses]=useState<Course[]>(initialCourses),[tasks,setTasks]=useState<Task[]>(initialTasks),[materials,setMaterials]=useState<Material[]>(initialMaterials);
+const [active,setActive]=useState("all"),[modal,setModal]=useState<"course"|"upload"|null>(null),[toast,setToast]=useState(""),[q,setQ]=useState(""),[newCourse,setNewCourse]=useState({code:"",name:"",professor:""}),[uploadCourse,setUploadCourse]=useState("cs201"),[uploadKind,setUploadKind]=useState("Question paper"),[files,setFiles]=useState<File[]>([]),[qi,setQi]=useState(0),[answer,setAnswer]=useState<number|null>(null),[score,setScore]=useState<number|null>(null),[ready,setReady]=useState(false);
+useEffect(()=>{setCourses(load("kairo-courses",initialCourses));setTasks(load("kairo-tasks",initialTasks));setMaterials(load("kairo-materials",initialMaterials));setReady(true);},[]);
+useEffect(()=>{if(ready){localStorage.setItem("kairo-courses",JSON.stringify(courses));localStorage.setItem("kairo-tasks",JSON.stringify(tasks));localStorage.setItem("kairo-materials",JSON.stringify(materials));}},[courses,tasks,materials,ready]);
+function notice(s:string){setToast(s);window.setTimeout(()=>setToast(""),3200);}
+const selected=courses.find(c=>c.id===active)??courses[0],done=tasks.filter(t=>t.done).length,remaining=tasks.filter(t=>!t.done).reduce((n,t)=>n+t.minutes,0);
+const filteredTopics=useMemo(()=>topics.filter(t=>active==="all"||t.course===active),[active]);
+const filteredMaterials=materials.filter(m=>(active==="all"||m.course===active)&&m.name.toLowerCase().includes(q.toLowerCase()));
+const next=[...courses].sort((a,b)=>a.exam.localeCompare(b.exam))[0];
+function addCourse(e:React.FormEvent){e.preventDefault();const id=newCourse.code.toLowerCase().replace(/[^a-z0-9]/g,"")+Date.now();setCourses(x=>[...x,{id,code:newCourse.code.toUpperCase(),name:newCourse.name,professor:newCourse.professor||"Not specified",exam:"2027-01-25",progress:0}]);setNewCourse({code:"",name:"",professor:""});setActive(id);setModal(null);notice("Course added.");}
+function addFiles(e:React.FormEvent){e.preventDefault();if(!files.length)return;setMaterials(x=>[...files.map((f,i)=>({id:String(Date.now()+i),course:uploadCourse,name:f.name,kind:uploadKind,status:"Queued"})),...x]);setFiles([]);setModal(null);setView("materials");notice("File metadata saved. Document indexing needs the processing API.");}
+function toggle(id:string){setTasks(x=>x.map(t=>t.id===id?{...t,done:!t.done}:t));}
+function nextQuestion(){if(answer===null)return;if(qi===quiz.length-1){setScore(quiz.reduce((s,item,i)=>s+(i===qi?(answer===item.a?1:0):0),quiz[0].a===1?1:0));}else setQi(x=>x+1);setAnswer(null);}
+const heading=nav.find(n=>n[0]===view)?.[1];
+return <div className="app-shell">
+<aside className="sidebar"><div className="brand"><span className="brand-mark">k</span><span className="brand-name">kairo<span className="dot">.</span><small>EXAM INTELLIGENCE</small></span></div><div className="side-label">YOUR WORKSPACE</div><div className="student-chip"><span className="avatar">H</span><span><b>My study space</b><small>Semester 3 · 2026–27</small></span></div><div className="side-label learn">LEARN</div><nav>{nav.map(n=><button key={n[0]} onClick={()=>setView(n[0])} className={"nav-item "+(view===n[0]?"active":"")}><span>{n[2]}</span>{n[1]}{n[0]==="insights"&&<i>NEW</i>}</button>)}</nav><div className="side-bottom"><div className="streak"><small>✳ YOUR MOMENTUM</small><b>4 day streak</b><div className="streak-days">{["M","T","W","T","F","S","S"].map((d,i)=><span className={i<4?"on":""} key={i}>{d}</span>)}</div><p>Small sessions. Serious progress.</p></div><div className="profile"><span className="avatar">H</span><span><b>Student account</b><small>Personal workspace</small></span></div></div></aside>
+<main className="main"><header className="topbar"><div>Workspace <span>/</span> <b>{heading}</b></div><div className="top-right"><span className="saved"><i/> Saved locally</span><span className="avatar">H</span></div></header><div className="content">
+{view==="overview"&&<><div className="welcome"><div><small className="eyebrow">SUNDAY, 13 DECEMBER 2026</small><h1>Make this study session count<span>.</span></h1><p>A clear plan beats studying everything at once.</p></div><button className="primary" onClick={()=>setView("planner")}>View today's plan ↗</button></div><section className="hero"><div><small>YOUR NEXT EXAM</small><h2>{next?.name??"Add your first course"}</h2><p>{next?.code} · {next?.professor} · {next?dateLabel(next.exam):"Set up your workspace"}</p><div className="countdown"><b>{next?Math.max(0,Math.ceil((new Date(next.exam).getTime()-Date.now())/86400000)):"—"}</b><span>days to prepare</span></div><button onClick={()=>setView("insights")}>See what to focus on →</button></div><div className="hero-visual"><div className="ring r1"/><div className="ring r2"/><div className="core">✳<small>FOCUS</small></div><span className="orb-label l1">01 · Prioritise</span><span className="orb-label l2">02 · Practise</span><span className="orb-label l3">03 · Remember</span></div></section><div className="stats"><Stat label="COURSES IN PROGRESS" value={String(courses.length).padStart(2,"0")} detail="Across this semester"/><Stat label="STUDY SESSIONS DONE" value={String(done).padStart(2,"0")} detail={(tasks.length-done)+" remaining"}/><Stat label="PLANNED STUDY TIME" value={Math.floor(remaining/60)+"h "+remaining%60+"m"} detail="Upcoming sessions"/><Stat label="MATERIALS ADDED" value={String(materials.length).padStart(2,"0")} detail="Across all courses"/></div><Section title="Course overview" eyebrow="YOUR SEMESTER" action="All courses →" onAction={()=>setView("courses")}/><div className="course-grid">{courses.slice(0,3).map(c=><CourseCard key={c.id} c={c} onClick={()=>{setActive(c.id);setView("insights");}}/>)}</div><div className="two-col"><section className="panel"><Section title="Today's study plan" eyebrow="UP NEXT" action="Full plan →" onAction={()=>setView("planner")}/><TaskList tasks={tasks.filter(t=>!t.done).slice(0,3)} courses={courses} toggle={toggle}/></section><section className="panel"><Section title="Where to focus next" eyebrow="SMART PRIORITIES" action="Explore →" onAction={()=>setView("insights")}/>{topics.slice(0,3).map(t=><div className="mini-topic" key={t.name}><b>{t.name}</b><small>{t.priority} priority · {t.freq}% historical frequency</small></div>)}</section></div></>}
+{view==="courses"&&<><PageHead eyebrow="YOUR ACADEMIC SPACE" title="My courses" desc="Keep each subject, professor, exam date and its learning materials together." action={<button className="primary" onClick={()=>setModal("course")}>＋ Add course</button>}/><div className="filters"><button className={active==="all"?"chosen":""} onClick={()=>setActive("all")}>All courses</button>{courses.map(c=><button key={c.id} className={active===c.id?"chosen":""} onClick={()=>setActive(c.id)}>{c.code}</button>)}</div><div className="course-grid large">{courses.filter(c=>active==="all"||c.id===active).map(c=><CourseCard key={c.id} c={c} onClick={()=>{setActive(c.id);setView("insights");}}/>)}</div><Info title="Why professor context matters">Past papers from your current professor should carry more weight than papers from other instructors. Add professor details to improve analysis relevance.</Info></>}
+{view==="materials"&&<><PageHead eyebrow="YOUR SOURCE LIBRARY" title="Course materials" desc="Bring together syllabi, previous-year papers, lecture notes and slides." action={<button className="primary" onClick={()=>setModal("upload")}>↥ Upload materials</button>}/><div className="toolbar"><input value={q} onChange={e=>setQ(e.target.value)} placeholder="⌕  Search your materials"/><select value={active} onChange={e=>setActive(e.target.value)}><option value="all">All courses</option>{courses.map(c=><option key={c.id} value={c.id}>{c.code}</option>)}</select></div><section className="panel"><div className="table-head"><span>FILE NAME</span><span>COURSE</span><span>TYPE</span><span>STATUS</span><span/></div>{filteredMaterials.map(m=><div className="material-row" key={m.id}><div><b>▤ &nbsp;{m.name}</b><small>Added to your library</small></div><span>{courses.find(c=>c.id===m.course)?.code??"—"}</span><span className="type">{m.kind}</span><span className={m.status==="Indexed"?"good":"pending"}>● {m.status}</span><button className="remove" onClick={()=>setMaterials(x=>x.filter(v=>v.id!==m.id))}>×</button></div>)}{!filteredMaterials.length&&<p className="empty">No materials found. Upload a syllabus or question paper.</p>}</section><Info title="Document intelligence">This preview stores file metadata only. Secure upload, page-aware extraction of tables, diagrams and equations, and indexing need the processing API.</Info></>}
+{view==="insights"&&<><PageHead eyebrow="EVIDENCE, NOT GUESSWORK" title="Exam intelligence" desc="Understand what deserves your attention, based on your syllabus, papers and course material." action={<select value={active} onChange={e=>setActive(e.target.value)}><option value="all">All courses</option>{courses.map(c=><option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select>}/><div className="notice"><b>Priority is not a prediction.</b><p>These sample signals demonstrate how KAIRO will rank syllabus topics. Real analysis needs uploaded documents and validated extraction.</p><span>SAMPLE DATA</span></div><div className="stats insight-stats"><Stat label="CRITICAL TOPICS" value={String(filteredTopics.filter(t=>t.priority==="Critical").length)} detail="Highest preparation priority"/><Stat label="SYLLABUS MATCH" value={(filteredTopics.length?Math.round(filteredTopics.reduce((s,t)=>s+t.match,0)/filteredTopics.length):0)+"%"} detail="Average current-syllabus match"/><Stat label="EVIDENCE CONFIDENCE" value={(filteredTopics.length?Math.round(filteredTopics.reduce((s,t)=>s+t.confidence,0)/filteredTopics.length):0)+"%"} detail="Sample evidence strength"/></div><section className="panel"><Section title={active==="all"?"Across your courses":selected?.name} eyebrow="TOPIC PRIORITY MAP"/><div className="topic-head"><span>TOPIC & EVIDENCE</span><span>FREQUENCY</span><span>SYLLABUS</span><span>CONFIDENCE</span><span>PRIORITY</span></div>{filteredTopics.map(t=><div className="topic-row" key={t.name}><div><b>{t.name}</b><small>{t.why}</small></div><Meter v={t.freq}/><Meter v={t.match}/><Meter v={t.confidence}/><span className={"priority "+t.priority.toLowerCase()}>{t.priority}</span></div>)}</section><Info title="How KAIRO calculates priority">Frequency in historical papers, current-professor relevance, conceptual depth and current syllabus alignment are evaluated separately. Topics outside the current syllabus are excluded from current exam priorities; new syllabus topics remain visible even without historical evidence.</Info></>}
+{view==="planner"&&<><PageHead eyebrow="A PLAN YOU CAN FOLLOW" title="Your study planner" desc="Use focused sessions, active recall and spaced revision. Adjust the plan as your mastery changes." action={<button className="secondary" onClick={()=>notice("Plan refresh will use real topic mastery once analysis is connected.")}>↻ Refresh plan</button>}/><div className="stats"><Stat label="UPCOMING SESSIONS" value={String(tasks.length-done)} detail="Sessions remaining"/><Stat label="TIME COMMITTED" value={Math.floor(remaining/60)+"h "+remaining%60+"m"} detail="Remaining study time"/><Stat label="COMPLETION" value={(tasks.length?Math.round(done/tasks.length*100):0)+"%"} detail="Of planned sessions"/></div><section className="panel"><Section title="Study schedule" eyebrow="YOUR NEXT SESSIONS"/><TaskList tasks={tasks} courses={courses} toggle={toggle} all/></section><Info title="Built around how memory works">Short retrieval sessions, progressive problem difficulty and spaced revision help you retain concepts. The plan should adapt to available time and demonstrated mastery.</Info></>}
+{view==="practice"&&<><PageHead eyebrow="RETRIEVE. REFLECT. IMPROVE." title="Practice & mock tests" desc="Test what you know instead of rereading what feels familiar."/><div className="quiz-layout"><section className="panel quiz">{score===null?<><div className="quiz-meta">DATA STRUCTURES · QUICK CHECK <span>QUESTION {qi+1} OF {quiz.length}</span></div><div className="quiz-progress"><i style={{width:((qi+1)/quiz.length*100)+"%"}}/></div><h2>{quiz[qi].q}</h2><div className="options">{quiz[qi].o.map((o,i)=><button key={o} className={answer===i?"selected":""} onClick={()=>setAnswer(i)}><span>{String.fromCharCode(65+i)}</span>{o}</button>)}</div><button className="primary next" disabled={answer===null} onClick={nextQuestion}>{qi===quiz.length-1?"Finish quiz":"Next question →"}</button></>:<div className="result"><span>✓</span><small>QUIZ COMPLETE</small><h2>{score} / {quiz.length} correct</h2><p>Review your explanations, then retry after a short break.</p><button className="primary" onClick={()=>{setScore(null);setQi(0);setAnswer(null);}}>Try again ↗</button></div>}</section><aside className="panel quiz-aside"><small>WHY ACTIVE RECALL?</small><h3>Make your brain do the work.</h3><p>Retrieving information strengthens memory more effectively than repeatedly rereading the same notes.</p><b>3</b><small>sample questions</small></aside></div><Info title="Question bank connection">These are sample questions. KAIRO will generate course-specific practice sets from your syllabus, PYQs and lecture material, with source references and difficulty levels.</Info></>}
+</div><footer className="footer"><span>kairo<span className="dot">.</span> · YOUR EXAM, UNDERSTOOD.</span><span>Early product preview · Sample insights are labelled</span></footer></main>
+{modal&&<div className="backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null);}}><section className="modal"><header><h2>{modal==="course"?"Add a course":"Upload course materials"}</h2><button onClick={()=>setModal(null)}>×</button></header>{modal==="course"?<form onSubmit={addCourse}><label>COURSE CODE<input required value={newCourse.code} onChange={e=>setNewCourse(x=>({...x,code:e.target.value}))} placeholder="e.g. CS205"/></label><label>COURSE NAME<input required value={newCourse.name} onChange={e=>setNewCourse(x=>({...x,name:e.target.value}))} placeholder="Operating Systems"/></label><label>PROFESSOR · OPTIONAL<input value={newCourse.professor} onChange={e=>setNewCourse(x=>({...x,professor:e.target.value}))} placeholder="Current instructor"/></label><button className="primary">Add course</button></form>:<form onSubmit={addFiles}><label>COURSE<select value={uploadCourse} onChange={e=>setUploadCourse(e.target.value)}>{courses.map(c=><option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label><label>MATERIAL TYPE<select value={uploadKind} onChange={e=>setUploadKind(e.target.value)}>{["Syllabus","Question paper","Lecture notes","Reference material"].map(x=><option key={x}>{x}</option>)}</select></label><label className="drop">↥<b>Choose files</b><small>PDF, PPT, PPTX, DOCX</small><input type="file" multiple accept=".pdf,.ppt,.pptx,.doc,.docx" onChange={e=>setFiles(Array.from(e.target.files??[]))}/></label>{files.map(f=><small key={f.name}>{f.name}</small>)}<button className="primary" disabled={!files.length}>Add {files.length} files</button><p className="modal-note">Preview stores metadata only; secure file upload and parsing are not connected yet.</p></form>}</section></div>}
+{toast&&<div className="toast">✓ &nbsp;{toast}</div>}
+</div>;
 }
+function Stat({label,value,detail}:{label:string;value:string;detail:string}){return <div className="stat"><small>{label}</small><b>{value}</b><span>{detail}</span></div>}
+function Section({title,eyebrow,action,onAction}:{title:string;eyebrow:string;action?:string;onAction?:()=>void}){return <div className="section-head"><div><small>{eyebrow}</small><h2>{title}</h2></div>{action&&<button onClick={onAction}>{action}</button>}</div>}
+function PageHead({eyebrow,title,desc,action}:{eyebrow:string;title:string;desc:string;action?:React.ReactNode}){return <div className="page-head"><div><small>{eyebrow}</small><h1>{title}</h1><p>{desc}</p></div>{action}</div>}
+function CourseCard({c,onClick}:{c:Course;onClick:()=>void}){return <button className="course-card" onClick={onClick}><div className="course-top"><span>{c.code.slice(0,2)}</span><i>↗</i></div><small>{c.code} · SEMESTER 3</small><b>{c.name}</b><p>{c.professor}</p><div className="progress-label"><span>Preparation progress</span><b>{c.progress}%</b></div><div className="progress"><i style={{width:c.progress+"%"}}/></div><footer>Exam · {dateLabel(c.exam)}</footer></button>}
+function TaskList({tasks,courses,toggle,all=false}:{tasks:Task[];courses:Course[];toggle:(id:string)=>void;all?:boolean}){return <div className="task-list">{tasks.map(t=><div className={"task "+(t.done?"is-done":"")} key={t.id}><button onClick={()=>toggle(t.id)}>{t.done?"✓":""}</button><div><b>{t.title}</b><small>{courses.find(c=>c.id===t.course)?.code??"Course"} · {t.day}</small></div><span>{t.minutes} min</span></div>)}</div>}
+function Meter({v}:{v:number}){return <div className="meter"><i><span style={{width:v+"%"}}/></i><small>{v}%</small></div>}
+function Info({title,children}:{title:string;children:React.ReactNode}){return <div className="info"><span>✳</span><div><b>{title}</b><p>{children}</p></div></div>}
