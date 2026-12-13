@@ -175,8 +175,8 @@ class ComposioService:
                     cached.composio_auth_config_id,
                 )
                 await db.execute(
-                    Connection.__table__.delete().where(
-                        Connection.auth_config_cache_id == cached.id
+                    ComposioComposioConnection.__table__.delete().where(
+                        ComposioConnection.auth_config_cache_id == cached.id
                     )
                 )
                 await db.delete(cached)
@@ -271,9 +271,9 @@ class ComposioService:
     ) -> dict:
         """Create a Composio-managed OAuth link and persist non-secret metadata."""
         existing_result = await db.execute(
-            select(Connection).where(
-                Connection.user_id == composio_user_id,
-                Connection.toolkit_slug == toolkit_slug,
+            select(ComposioConnection).where(
+                ComposioConnection.user_id == composio_user_id,
+                ComposioConnection.toolkit_slug == toolkit_slug,
             )
         )
         existing = existing_result.scalar_one_or_none()
@@ -299,7 +299,7 @@ class ComposioService:
                 f"OAuth initiation failed for toolkit '{toolkit_slug}': {exc}"
             ) from exc
 
-        connection = Connection(
+        connection = ComposioConnection(
             user_id=composio_user_id,
             auth_config_cache_id=auth_config.id,
             toolkit_slug=toolkit_slug,
@@ -323,26 +323,26 @@ class ComposioService:
         composio_user_id: str,
         toolkit_slug: str,
         db: AsyncSession,
-    ) -> Connection:
+    ) -> ComposioConnection:
         """
         Provision a NO_AUTH connected account on Composio for *composio_user_id*
-        and persist a local Connection record.
+        and persist a local ComposioConnection record.
 
         Steps:
           1. Get or create auth config (cached).
           2. Create connected account on Composio (status → ACTIVE for NO_AUTH).
-          3. Persist Connection in our DB.
+          3. Persist ComposioConnection in our DB.
         """
         existing_result = await db.execute(
-            select(Connection).where(
-                Connection.user_id == composio_user_id,
-                Connection.toolkit_slug == toolkit_slug,
+            select(ComposioConnection).where(
+                ComposioConnection.user_id == composio_user_id,
+                ComposioConnection.toolkit_slug == toolkit_slug,
             )
         )
         existing_connection = existing_result.scalar_one_or_none()
         if existing_connection and existing_connection.status.upper() == "ACTIVE":
             logger.info(
-                "Connection already provisioned: user_id=%s toolkit=%s db_id=%s",
+                "ComposioConnection already provisioned: user_id=%s toolkit=%s db_id=%s",
                 composio_user_id,
                 toolkit_slug,
                 existing_connection.id,
@@ -384,7 +384,7 @@ class ComposioService:
             ) from exc
 
         # Step 3: persist in our DB.
-        connection = Connection(
+        connection = ComposioConnection(
             user_id=composio_user_id,  # our user.id == composio_user_id
             auth_config_cache_id=auth_config_entry.id,
             toolkit_slug=toolkit_slug,
@@ -410,12 +410,12 @@ class ComposioService:
         credential_field: str,
         credential: str,
         db: AsyncSession,
-    ) -> Connection:
+    ) -> ComposioConnection:
         """Create a credentialed connected account without persisting the secret."""
         existing_result = await db.execute(
-            select(Connection).where(
-                Connection.user_id == composio_user_id,
-                Connection.toolkit_slug == toolkit_slug,
+            select(ComposioConnection).where(
+                ComposioConnection.user_id == composio_user_id,
+                ComposioConnection.toolkit_slug == toolkit_slug,
             )
         )
         existing_connection = existing_result.scalar_one_or_none()
@@ -441,7 +441,7 @@ class ComposioService:
                 f"{_safe_exception_text(exc, (credential,))}"
             ) from exc
 
-        connection = Connection(
+        connection = ComposioConnection(
             user_id=composio_user_id,
             auth_config_cache_id=auth_config_entry.id,
             toolkit_slug=toolkit_slug,
