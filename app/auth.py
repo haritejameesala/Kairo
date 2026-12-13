@@ -30,6 +30,11 @@ class PasswordLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
 
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=10, max_length=128)
+
 class GoogleRequest(BaseModel):
     credential: str = Field(min_length=20)
 
@@ -79,7 +84,7 @@ async def send_email_code(payload: EmailRequest, db: AsyncSession = Depends(get_
     code = f"{secrets.randbelow(1_000_000):06d}"
     digest = _code_digest(code)
     _send_code(email, code)
-    db.add(EmailCode(email=email, code_digest=digest, expires_at=now + timedelta(minutes=CODE_TTL_MINUTES)))
+    db.add(EmailCode(email=email, purpose="verify", code_digest=digest, expires_at=now + timedelta(minutes=CODE_TTL_MINUTES)))
     await db.commit()
     return {"message": "Verification code sent", "expires_in": CODE_TTL_MINUTES * 60}
 
@@ -87,7 +92,7 @@ async def send_email_code(payload: EmailRequest, db: AsyncSession = Depends(get_
 async def verify_email_code(payload: VerifyRequest, db: AsyncSession = Depends(get_db)):
     email = normalize_email(str(payload.email))
     now = datetime.now(timezone.utc)
-    record = await db.scalar(select(EmailCode).where(EmailCode.email == email, EmailCode.consumed_at.is_(None)).order_by(EmailCode.created_at.desc()).limit(1))
+    record = await db.scalar(select(EmailCode).where(EmailCode.email == email, EmailCode.purpose == "verify", EmailCode.consumed_at.is_(None)).order_by(EmailCode.created_at.desc()).limit(1))
     if not record or record.attempts >= 5:
         raise HTTPException(400, "Code is invalid or expired")
     expires = record.expires_at.replace(tzinfo=timezone.utc) if record.expires_at.tzinfo is None else record.expires_at
@@ -146,3 +151,58 @@ async def google_login(payload: GoogleRequest, db: AsyncSession = Depends(get_db
     await db.commit()
     await db.refresh(user)
     return _session(user)
+
+@router.post("/email/reset-code")
+async def send_password_reset_code(payload: EmailRequest, db: AsyncSession = Depends(get_db)):
+    email = normalize_email(str(payload.email))
+    user = await db.scalar(select(AuthUser).where(AuthUser.email == email, AuthUser.email_verified.is_(True)))
+    if user is None:
+        return {"message": "If an account exists, a reset code has been sent", "expires_in": CODE_TTL_MINUTES * 60}
+    now = datetime.now(timezone.utc)
+    latest = await db.scalar(select(EmailCode).where(EmailCode.email == email, EmailCode.purpose == "reset").order_by(EmailCode.created_at.desc()).limit(1))
+    if latest:
+        created = latest.created_at.replace(tzinfo=timezone.utc) if latest.created_at.tzinfo is None else latest.created_at
+        if (now - created).total_seconds() < 60:
+            raise HTTPException(429, "Please wait before requesting another code")
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    digest = _code_digest(code)
+    _send_code(email, code)
+    db.add(EmailCode(email=email, purpose="reset", code_digest=digest, expires_at=now + timedelta(minutes=CODE_TTL_MINUTES)))
+    await db.commit()
+    return {"message": "If an account exists, a reset code has been sent", "expires_in": CODE_TTL_MINUTES * 60}
+
+@router.post("/email/reset-password")
+async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depends(get_db)):
+    email = normalize_email(str(payload.email))
+    now = datetime.now(timezone.utc)
+    record = await db.scalar(select(EmailCode).where(EmailCode.email == email, EmailCode.purpose == "reset", EmailCode.consumed_at.is_(None)).order_by(EmailCode.created_at.desc()).limit(1))
+    if not record or record.attempts >= 5:
+        raise HTTPException(400, "Code is invalid or expired")
+    expires = record.expires_at.replace(tzinfo=timezone.utc) if record.expires_at.tzinfo is None else record.expires_at
+    if expires < now:
+        raise HTTPException(400, "Code is invalid or expired")
+    record.attempts += 1
+    if not hmac.compare_digest(record.code_digest, _code_digest(payload.code)):
+        await db.commit()
+        raise HTTPException(400, "Code is invalid or expired")
+    user = await db.scalar(select(AuthUser).where(AuthUser.email == email, AuthUser.email_verified.is_(True)))
+    if user is None:
+        raise HTTPException(400, "Unable to reset password")
+    record.consumed_at = now
+    user.password_hash = password_hash.hash(payload.new_password)
+    await db.commit()
+    return {"message": "Password updated. You can now sign in."}
+
+@router.get("/me")
+async def current_user(authorization: str | None = Header(default=None)):
+    s = get_settings()
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Authentication required")
+    token = authorization.split(" ", 1)[1]
+    if len(s.auth_jwt_secret) < 32:
+        raise HTTPException(503, "Authentication is not configured")
+    try:
+        claims = jwt.decode(token, s.auth_jwt_secret, algorithms=["HS256"])
+    except jwt.PyJWTError as exc:
+        raise HTTPException(401, "Session expired or invalid") from exc
+    return {"id": int(claims["sub"]), "email": claims["email"]}
