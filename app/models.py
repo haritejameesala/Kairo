@@ -53,3 +53,9 @@ class ComposioConnection(Base):
     toolkit_slug: Mapped[str] = mapped_column(String(128), index=True)
     composio_connected_account_id: Mapped[str] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(32), default="INITIATED")
+
+
+class ComposioIdentity(Base):
+    __tablename__ = "composio_identities"
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    composio_user_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
