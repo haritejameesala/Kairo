@@ -97,6 +97,9 @@ export interface DocumentVersion {
   workspaceId: string;
   documentId: string;
   version: number;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
   checksum: string;
   storageProvider: StorageProvider;
   driveFileId?: string;
@@ -114,7 +117,7 @@ export interface DocumentPage {
   workspaceId: string;
   documentId: string;
   versionId: string;
-  pageNumber: number;
+  pageNumber?: number;
   text: string;
   extractionMethod: "text" | "ocr" | "mixed";
   hasImages: boolean;
@@ -127,13 +130,14 @@ export interface DocumentChunk {
   courseId: string;
   documentId: string;
   versionId: string;
-  pageStart: number;
-  pageEnd: number;
+  pageStart?: number;
+  pageEnd?: number;
   ordinal: number;
   content: string;
   tokenCount?: number;
   embedding?: Float32Array;
   embeddingModel?: string;
+  embeddingVersion?: string;
   embeddingDimensions?: number;
   embeddingCreatedAt?: string;
   createdAt: string;
@@ -149,7 +153,21 @@ export interface SyllabusTopic {
   description?: string;
   order: number;
   isNewInCurrentSyllabus: boolean;
+  level: "unit" | "topic" | "subtopic";
+  sourceDocumentId?: string;
+  sourceVersionId?: string;
+  sourcePageNumber?: number;
+  prerequisiteTopicIds?: string[];
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface CourseSyllabus {
+  id: string;
+  workspaceId: string;
+  courseId: string;
+  documentId: string;
+  versionId: string;
   updatedAt: string;
 }
 
@@ -160,7 +178,7 @@ export interface ExtractedQuestion {
   examId?: string;
   sourceDocumentId: string;
   sourceVersionId: string;
-  pageNumber: number;
+  pageNumber?: number;
   questionNumber?: string;
   text: string;
   marks?: number;
@@ -168,7 +186,47 @@ export interface ExtractedQuestion {
   topicIds: string[];
   professorId?: string;
   extractionConfidence: number;
+  provenance: "historical-pyq";
+  examYear?: number;
   createdAt: string;
+}
+
+export interface PracticeQuestion {
+  id: string;
+  workspaceId: string;
+  courseId: string;
+  topicId: string;
+  text: string;
+  marks?: number;
+  difficulty: "easy" | "medium" | "hard";
+  provenance: "ai-generated";
+  provider: AISettings["provider"];
+  model: string;
+  supportingQuestionIds: string[];
+  createdAt: string;
+}
+
+export interface RoadmapItem {
+  id: string;
+  workspaceId: string;
+  courseId: string;
+  parentId?: string;
+  topicId?: string;
+  kind: "unit" | "topic" | "subtopic" | "task" | "revision";
+  title: string;
+  description?: string;
+  order: number;
+  priorityScore?: number;
+  evidenceStrength?: "none" | "low" | "medium" | "high";
+  estimatedMinutes: number;
+  status: "not-started" | "in-progress" | "completed";
+  scheduledDate?: string;
+  prerequisiteTopicIds: string[];
+  sourceDocumentId?: string;
+  sourceVersionId?: string;
+  sourcePageNumber?: number;
+  supportingQuestionIds: string[];
+  updatedAt: string;
 }
 
 export interface ExamPattern {
@@ -240,10 +298,19 @@ export interface PracticeAttempt {
 
 export interface AISettings {
   id: "active";
-  provider: "gemini" | "openai" | "openrouter" | "ollama" | "openai-compatible";
+  provider: "gemini" | "openai" | "groq" | "anthropic" | "openrouter" | "ollama" | "openai-compatible";
   model: string;
   baseUrl?: string;
   rememberKey: false;
+  updatedAt: string;
+}
+
+export interface LocalEmbeddingSettings {
+  id: "active";
+  provider: "ollama";
+  baseUrl: string;
+  model: string;
+  modelVersion: string;
   updatedAt: string;
 }
 
@@ -284,13 +351,17 @@ export class KairoDatabase extends Dexie {
   documentPages!: Table<DocumentPage, string>;
   chunks!: Table<DocumentChunk, string>;
   syllabusTopics!: Table<SyllabusTopic, string>;
+  courseSyllabi!: Table<CourseSyllabus, string>;
   questions!: Table<ExtractedQuestion, string>;
+  practiceQuestions!: Table<PracticeQuestion, string>;
+  roadmapItems!: Table<RoadmapItem, string>;
   examPatterns!: Table<ExamPattern, string>;
   studyPlans!: Table<StudyPlan, string>;
   studySessions!: Table<StudySession, string>;
   studyProgress!: Table<StudyProgress, string>;
   practiceAttempts!: Table<PracticeAttempt, string>;
   aiSettings!: Table<AISettings, string>;
+  localEmbeddingSettings!: Table<LocalEmbeddingSettings, string>;
   syncRecords!: Table<SyncRecord, string>;
   ingestionJobs!: Table<IngestionJob, string>;
 
@@ -320,6 +391,16 @@ export class KairoDatabase extends Dexie {
       syncRecords: "id, workspaceId, entityType, entityId, driveFileId, status, [workspaceId+entityType], [entityType+entityId]",
       ingestionJobs: "id, workspaceId, documentId, versionId, status, stage, createdAt, [workspaceId+status]"
     });
+
+    this.version(2).stores({
+      localEmbeddingSettings: "id, provider, model, modelVersion",
+    });
+
+    this.version(3).stores({
+      courseSyllabi: "id, workspaceId, courseId, documentId, versionId",
+      practiceQuestions: "id, workspaceId, courseId, topicId, provenance, createdAt, [workspaceId+courseId]",
+      roadmapItems: "id, workspaceId, courseId, parentId, topicId, kind, status, scheduledDate, [workspaceId+courseId]",
+    });
   }
 }
 
@@ -344,6 +425,8 @@ export async function searchLocalChunks(input: {
   courseId: string;
   queryEmbedding: Float32Array;
   embeddingModel: string;
+  embeddingVersion: string;
+  documentIds?: string[];
   limit?: number;
 }): Promise<Array<{ chunk: DocumentChunk; score: number }>> {
   const limit = Math.max(1, Math.min(input.limit ?? 8, 50));
@@ -358,12 +441,16 @@ export async function searchLocalChunks(input: {
   queryNorm = Math.sqrt(queryNorm);
   if (!queryNorm) return [];
 
+  const documentIds = input.documentIds ? new Set(input.documentIds) : undefined;
+
   const scored: Array<{ chunk: DocumentChunk; score: number }> = [];
   for (const chunk of candidates) {
+    if (documentIds && !documentIds.has(chunk.documentId)) continue;
     const vector = chunk.embedding;
     if (
       !vector ||
       chunk.embeddingModel !== input.embeddingModel ||
+      chunk.embeddingVersion !== input.embeddingVersion ||
       vector.length !== query.length ||
       !chunk.embeddingDimensions ||
       chunk.embeddingDimensions !== query.length

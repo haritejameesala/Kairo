@@ -61,6 +61,13 @@ export async function createCourse(input: {
   if (!semester || semester.workspaceId !== input.workspaceId) {
     throw new Error("Semester does not belong to this workspace.");
   }
+  const professorIds = [...new Set(input.professorIds ?? [])];
+  if (professorIds.length) {
+    const professors = await kairoDb.professors.bulkGet(professorIds);
+    if (professors.some((professor) => !professor || professor.workspaceId !== input.workspaceId)) {
+      throw new Error("Every professor must belong to this workspace.");
+    }
+  }
   const timestamp = nowIso();
   const course: Course = {
     id: newId(),
@@ -68,7 +75,7 @@ export async function createCourse(input: {
     semesterId: input.semesterId,
     code: input.code.trim().toUpperCase(),
     name: input.name.trim(),
-    professorIds: input.professorIds ?? [],
+    professorIds,
     examDate: input.examDate,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -147,6 +154,9 @@ export async function addLocalDocument(input: {
         workspaceId: input.workspaceId,
         documentId,
         version: 1,
+        name: input.file.name,
+        mimeType: input.file.type || "application/octet-stream",
+        sizeBytes: input.file.size,
         checksum,
         storageProvider: "indexeddb",
         createdAt: timestamp,
@@ -157,6 +167,79 @@ export async function addLocalDocument(input: {
   );
 
   return { document, job };
+}
+
+/** Adds a new immutable source version and makes it active for future processing. */
+export async function addDocumentVersion(input: {
+  workspaceId: string;
+  documentId: string;
+  file: File;
+}): Promise<{ document: DocumentRecord; version: number; job: IngestionJob }> {
+  if (input.file.size === 0) throw new Error("The selected file is empty.");
+  if (input.file.size > 50 * 1024 * 1024) {
+    throw new Error("Files larger than 50 MB are not supported by the initial local ingestion flow.");
+  }
+  const timestamp = nowIso();
+  const versionId = newId();
+  const checksum = await sha256(input.file);
+  let nextVersion = 0;
+  let job!: IngestionJob;
+  let updatedDocument!: DocumentRecord;
+  await kairoDb.transaction(
+    "rw",
+    kairoDb.documents,
+    kairoDb.documentVersions,
+    kairoDb.documentFiles,
+    kairoDb.ingestionJobs,
+    async () => {
+      const document = await kairoDb.documents.get(input.documentId);
+      if (!document || document.workspaceId !== input.workspaceId) {
+        throw new Error("Document was not found in this workspace.");
+      }
+      const priorVersions = await kairoDb.documentVersions
+        .where("[workspaceId+documentId]")
+        .equals([input.workspaceId, input.documentId])
+        .toArray();
+      nextVersion = Math.max(0, ...priorVersions.map((version) => version.version)) + 1;
+      updatedDocument = {
+        ...document,
+        name: input.file.name,
+        mimeType: input.file.type || "application/octet-stream",
+        sizeBytes: input.file.size,
+        checksum,
+        activeVersionId: versionId,
+        processingStatus: "queued",
+        updatedAt: timestamp,
+      };
+      job = {
+        id: newId(),
+        workspaceId: input.workspaceId,
+        documentId: input.documentId,
+        versionId,
+        status: "queued",
+        stage: "queued",
+        progress: 0,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      await kairoDb.documentVersions.add({
+        id: versionId,
+        workspaceId: input.workspaceId,
+        documentId: input.documentId,
+        version: nextVersion,
+        name: input.file.name,
+        mimeType: input.file.type || "application/octet-stream",
+        sizeBytes: input.file.size,
+        checksum,
+        storageProvider: "indexeddb",
+        createdAt: timestamp,
+      });
+      await kairoDb.documentFiles.add({ versionId, blob: input.file });
+      await kairoDb.documents.put(updatedDocument);
+      await kairoDb.ingestionJobs.add(job);
+    },
+  );
+  return { document: updatedDocument, version: nextVersion, job };
 }
 
 /** Removes a document and all derived local records in one transaction. */

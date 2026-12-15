@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AiSessionProvider } from "@/lib/ai-session";
 
 export const metadata: Metadata = {
   title: "KAIRO — AI Exam Intelligence for Students",
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}</body></html>;
+  return <html lang="en"><body><AiSessionProvider>{children}</AiSessionProvider></body></html>;
 }

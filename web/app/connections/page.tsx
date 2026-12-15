@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Toolkit = {
   toolkit_slug: string;
@@ -25,20 +27,7 @@ export default function ConnectionsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  useEffect(() => {
-    if (!accessToken()) {
-      window.location.replace("/login");
-      return;
-    }
-    void load();
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("composio") === "connected") {
-      setNotice("Returned from authorization. Refreshing connection status…");
-      window.history.replaceState({}, "", "/connections");
-    }
-  }, []);
-
-  async function api(path: string, method = "GET", body?: unknown) {
+  const api = useCallback(async (path: string, method = "GET", body?: unknown) => {
     const response = await fetch(API + path, {
       method,
       headers: {
@@ -53,9 +42,9 @@ export default function ConnectionsPage() {
       throw new Error(detail);
     }
     return data;
-  }
+  }, []);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -66,7 +55,20 @@ export default function ConnectionsPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [api]);
+
+  useEffect(() => {
+    if (!accessToken()) {
+      window.location.replace("/login");
+      return;
+    }
+    void load();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("composio") === "connected") {
+      setNotice("Returned from authorization. Refreshing connection status…");
+      window.history.replaceState({}, "", "/connections");
+    }
+  }, [load]);
 
   async function connect(toolkit: Toolkit) {
     setBusy(toolkit.toolkit_slug);
@@ -99,8 +101,8 @@ export default function ConnectionsPage() {
   return (
     <main className="integrations">
       <header className="topbar">
-        <a className="brand" href="/">kairo<span>.</span></a>
-        <a className="back" href="/">← Back to workspace</a>
+        <Link className="brand" href="/">kairo<span>.</span></Link>
+        <Link className="back" href="/">← Back to workspace</Link>
       </header>
 
       <section className="intro">
@@ -124,7 +126,7 @@ export default function ConnectionsPage() {
           {visible.map((toolkit) => (
             <article className="integration" key={toolkit.toolkit_slug}>
               <div className="app-icon">
-                {toolkit.logo ? <img src={toolkit.logo} alt="" /> : toolkit.name.slice(0, 1).toUpperCase()}
+                {toolkit.logo ? <Image src={toolkit.logo} alt="" width={25} height={25} unoptimized /> : toolkit.name.slice(0, 1).toUpperCase()}
               </div>
               <h3>{toolkit.name}</h3>
               <p>{toolkit.description || toolkit.toolkit_slug}</p>

@@ -1,10 +1,17 @@
 import { kairoDb, newId, nowIso, type DocumentRecord, type IngestionJob } from "./local-db";
 
-type ExtractedPage = { pageNumber:number; text:string; method:"text"|"ocr"|"mixed"; hasImages:boolean };
+type ExtractedPage = { pageNumber?:number; text:string; method:"text"|"ocr"|"mixed"; hasImages:boolean };
 type IngestionResult = { pages:number; chunks:number; characters:number };
 
 const MAX_CHUNK_CHARS=1400;
 const OVERLAP_CHARS=180;
+const PDF_WORKER_URL=new URL("../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs",import.meta.url).toString();
+
+type PdfJsWorkerOptions={GlobalWorkerOptions:{workerSrc:string}};
+
+export function configurePdfWorker(pdfjs:PdfJsWorkerOptions):void{
+ pdfjs.GlobalWorkerOptions.workerSrc=PDF_WORKER_URL;
+}
 
 function splitText(text:string):string[]{
  const clean=text.replace(/\r/g,"").replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
@@ -22,6 +29,7 @@ function splitText(text:string):string[]{
 
 async function extractPdf(file:Blob):Promise<ExtractedPage[]>{
  const pdfjs=await import("pdfjs-dist/legacy/build/pdf.mjs");
+ configurePdfWorker(pdfjs);
  const data=new Uint8Array(await file.arrayBuffer());
  const task=pdfjs.getDocument({data, isEvalSupported:false, useSystemFonts:true});
  const pdf=await task.promise;const pages:ExtractedPage[]=[];
@@ -39,8 +47,7 @@ async function extractPdf(file:Blob):Promise<ExtractedPage[]>{
 async function extractDocx(file:Blob):Promise<ExtractedPage[]>{
  const mammoth=await import("mammoth/mammoth.browser");
  const result=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});
- const paragraphs=result.value.split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean);
- return paragraphs.map((text,i)=>({pageNumber:i+1,text,method:"text" as const,hasImages:false}));
+ return [{text:result.value.trim(),method:"text",hasImages:false}];
 }
 
 async function extractPptx(file:Blob):Promise<ExtractedPage[]>{
@@ -57,7 +64,7 @@ async function extractPptx(file:Blob):Promise<ExtractedPage[]>{
 }
 
 async function extractTextFile(file:Blob):Promise<ExtractedPage[]>{
- return [{pageNumber:1,text:await file.text(),method:"text",hasImages:false}];
+ return [{text:await file.text(),method:"text",hasImages:false}];
 }
 
 async function extract(file:Blob,name:string,mime:string):Promise<ExtractedPage[]>{
@@ -91,7 +98,7 @@ export async function processLocalDocument(documentId:string,workspaceId:string)
   const chunkRows=pages.flatMap(p=>splitText(p.text).map((content,ordinal)=>({id:newId(),workspaceId,courseId:doc.courseId,documentId,versionId:version.id,pageStart:p.pageNumber,pageEnd:p.pageNumber,ordinal,content,createdAt:nowIso()})));
   const doneAt=nowIso();
   await kairoDb.transaction("rw",kairoDb.documentPages,kairoDb.chunks,kairoDb.documents,kairoDb.ingestionJobs,async()=>{
-   await kairoDb.documentPages.where("[versionId+pageNumber]").between([version.id,0],[version.id,Number.MAX_SAFE_INTEGER]).delete();
+   await kairoDb.documentPages.where("versionId").equals(version.id).delete();
    await kairoDb.chunks.where("[documentId+versionId]").equals([documentId,version.id]).delete();
    await kairoDb.documentPages.bulkAdd(pageRows);
    if(chunkRows.length)await kairoDb.chunks.bulkAdd(chunkRows);
