@@ -1,7 +1,9 @@
 "use client";
 
 import Script from "next/script";
-import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useAiSession } from "@/lib/ai-session";
 
 declare global {
   interface Window {
@@ -22,6 +24,7 @@ const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 type Mode = "password" | "code" | "register" | "reset";
 
 export default function LoginPage() {
+  const { setApiKey } = useAiSession();
   const [mode, setMode] = useState<Mode>("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -43,16 +46,17 @@ export default function LoginPage() {
     return data;
   }
 
-  function finish(session: { access_token: string; user: { name: string; email: string } }) {
+  const finish = useCallback((session: { access_token: string; user: { name: string; email: string } }) => {
+    setApiKey("");
     sessionStorage.setItem("kairo_access_token", session.access_token);
     sessionStorage.setItem("kairo_user", JSON.stringify(session.user));
     window.location.href = "/";
-  }
+  }, [setApiKey]);
 
   async function sendCode() {
     setBusy(true); setError(""); setMessage("");
     try {
-      await request("/v1/auth/email/send-code", { email });
+      await request(mode === "reset" ? "/v1/auth/email/reset-code" : "/v1/auth/email/send-code", { email });
       setCodeSent(true);
       setMessage("Verification code sent. Check your inbox.");
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to send code."); }
@@ -67,6 +71,15 @@ export default function LoginPage() {
       } else {
         if (!codeSent) {
           await sendCode();
+          return;
+        }
+        if (mode === "reset") {
+          await request("/v1/auth/email/reset-password", { email, code, new_password: password });
+          setMode("password");
+          setPassword("");
+          setCode("");
+          setCodeSent(false);
+          setMessage("Password updated. Sign in with your new password.");
           return;
         }
         const payload: Record<string, string> = { email, code };
@@ -94,7 +107,7 @@ export default function LoginPage() {
       },
     });
     window.google.accounts.id.renderButton(mount, { theme: "outline", size: "large", shape: "rectangular", text: "continue_with", width: "320" });
-  }, []);
+  }, [finish]);
 
   function choose(next: Mode) {
     setMode(next); setCodeSent(false); setCode(""); setError(""); setMessage("");
@@ -114,7 +127,7 @@ export default function LoginPage() {
         window.google.accounts.id.renderButton(mount, { theme: "outline", size: "large", shape: "rectangular", text: "continue_with", width: "320" });
       }} />
       <section className="auth-card">
-        <a className="auth-brand" href="/"><span className="auth-mark">k</span><span>kairo<span>.</span></span></a>
+        <Link className="auth-brand" href="/"><span className="auth-mark">k</span><span>kairo<span>.</span></span></Link>
         <div className="auth-heading">
           <small>YOUR EXAM, UNDERSTOOD.</small>
           <h1>{mode === "register" ? "Create your account" : "Welcome back."}</h1>
@@ -140,7 +153,9 @@ export default function LoginPage() {
           {message && <p className="auth-message">{message}</p>}
           {mode !== "password" && codeSent ? <button className="auth-submit" disabled={busy || code.length !== 6}>{busy ? "Please wait…" : "Verify email and continue"}</button> :
             <button className="auth-submit" disabled={busy || (mode === "password" && !password)}>{busy ? "Please wait…" : mode === "password" ? "Sign in" : "Send verification code"}</button>}
-          {mode !== "password" && codeSent && mode !== "reset" && <button type="button" className="resend" disabled={busy} onClick={sendCode}>Resend code</button>}\n          {mode === "password" && <button type="button" className="resend" onClick={() => choose("reset")}>Forgot password?</button>}\n          {mode === "reset" && <button type="button" className="resend" onClick={() => choose("password")}>Back to sign in</button>}
+          {mode !== "password" && codeSent && <button type="button" className="resend" disabled={busy} onClick={sendCode}>Resend code</button>}
+          {mode === "password" && <button type="button" className="resend" onClick={() => choose("reset")}>Forgot password?</button>}
+          {mode === "reset" && <button type="button" className="resend" onClick={() => choose("password")}>Back to sign in</button>}
         </form>
         <p className="auth-foot">By continuing, you agree to use KAIRO responsibly. Any valid email domain is supported.</p>
       </section>
