@@ -7,13 +7,33 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kairo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kairo_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      KAIRO_TEST_POSTGRES_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/kairo_test
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/kairo_test
+      KAIRO_REQUIRE_POSTGRES_TESTS: "1"
+      KAIRO_TEST_POSTGRES_DISPOSABLE: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: pip install -e ".[dev]"
-      - run: python -m compileall -q app
+      - run: ruff check app migrations tests
+      - run: python -m compileall -q app migrations tests
       - run: pytest -q
   frontend:
     runs-on: ubuntu-latest
@@ -25,5 +45,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
       - run: npm run build

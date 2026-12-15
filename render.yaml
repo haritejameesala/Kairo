@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: kairo-preview-api
+    runtime: python
+    plan: free
+    branch: feat/local-first-storage-foundation
+    autoDeployTrigger: "off"
+    buildCommand: pip install .
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /ready
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: APP_ENV
+        value: production
+      - key: APP_NAME
+        value: KAIRO Preview API
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: AUTH_JWT_SECRET
+        sync: false
+      - key: AUTH_CODE_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false

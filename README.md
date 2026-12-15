@@ -1,40 +1,42 @@
-# Kairo
+# KAIRO
 
-Open-source, BYOK-first multi-agent runtime. Users connect their own Groq, OpenAI, Anthropic, Gemini, Ollama or OpenAI-compatible credentials; Kairo orchestrates agents and tools without supplying inference credits.
+KAIRO is a local-first exam intelligence workspace for organizing course materials and producing syllabus-aware, evidence-backed exam preparation guidance.
 
-## Current preview
+## Current foundation
 
-- FastAPI backend and Next.js dashboard
-- Workspace-scoped provider connection management
-- Fernet-encrypted provider credentials (key supplied by operator)
-- LiteLLM model-provider abstraction
-- LangGraph supervisor → specialist workflow
-- Bounded tool calling with allowlisted calculator and UTC clock tools
-- SQLite by default; PostgreSQL URL supported
-- Docker Compose development deployment
+- Next.js dashboard with Dexie/IndexedDB for student profile, courses, documents, original file Blobs, and extracted text.
+- Local extraction for PDF, DOCX, PPTX, and TXT files.
+- Local exam-intelligence workflow for structured syllabus topics, reviewed PYQ segmentation and mapping, deterministic topic priorities, historical patterns, and study roadmaps.
+- Optional practice-question generation through BYOK or local Ollama. Selected document context is sent directly to the chosen provider only after explicit consent.
+- FastAPI authentication and database-derived private workspaces.
+- PostgreSQL with asyncpg for server-side accounts and application metadata. Student documents, extracted content, chunks, embeddings, and local search remain in the browser's IndexedDB.
+- Optional Composio integrations with server-side toolkit and action allowlisting; Google Drive file-content actions are not exposed through the KAIRO backend.
+- BYOK provider settings and inference run directly from the browser. Provider keys stay in application memory and are never sent to KAIRO or saved in IndexedDB.
 
-This is an early developer preview, **not production-hardened multi-tenant SaaS**. The workspace header is a development namespace, not authentication. Tool execution runs in the API process. Do not expose publicly or use for untrusted users until the security roadmap is implemented.
+OCR and export/restore are not yet implemented. This is a development preview, not a production-ready service.
 
-## Run locally with Docker
+## Run locally
 
-1. Copy .env.example to .env.
-2. Generate an encryption key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
-3. Put the generated value in KAIRO_ENCRYPTION_KEY.
-4. Run `docker compose up --build`.
-5. Open the dashboard at http://localhost:3000 and API docs at http://localhost:8000/docs.
+1. Copy `.env.example` to `.env` and configure authentication, Google OAuth, and SMTP values as needed. The local PostgreSQL URL is supplied by Compose.
+2. Run `docker compose up --build` (PostgreSQL 17 with pgvector starts as a disposable local service; persisted server data uses the `kairo-postgres-data` volume).
+3. Open the dashboard at `http://localhost:3000` and API docs at `http://localhost:8000/docs`.
 
-## Connect and run
+The API applies Alembic migrations during startup. To run them explicitly, use `alembic upgrade head` with a `postgresql+asyncpg://` `DATABASE_URL`. PostgreSQL is required in development, test, and production. Existing SQLite database files are not modified by this change and are not read by the application.
 
-Choose a provider in the dashboard, enter your API key and model ID, and validate the connection. The credential is sent to the backend over HTTP(S), encrypted before storage, and never returned by the API. In production, use HTTPS and add real authentication before allowing users to connect credentials.
+## Student AI provider setup
 
-For Ollama, configure an endpoint reachable from the API container (for example, http://host.docker.internal:11434/v1 on supported Docker hosts). The model identifier and API base must match the provider's LiteLLM integration.
+Open **AI provider settings** in the workspace. KAIRO stores only provider/model/endpoint metadata in browser IndexedDB. The key stays in the active browser application memory and is cleared when the tab is closed or refreshed. Calls go directly to the selected provider. Browser CORS restrictions may prevent some providers from working; KAIRO does not proxy keys to work around this.
 
-## Architecture
+Ollama connects directly to a loopback endpoint such as `http://localhost:11434/v1`. Ollama must be running on the student's device and configured to permit the browser origin. A cloud backend cannot access the student's localhost.
 
-LangGraph orchestrates state transitions; LiteLLM normalizes model APIs; FastAPI exposes the runtime; SQLAlchemy persists encrypted provider connections. Inference is billed directly by the user's provider account.
+Provider usage, billing, and data handling are controlled by the student's provider account. KAIRO does not provide hosted inference, paid fallbacks, or API credits.
 
-## Roadmap
+## Privacy and storage
 
-OIDC authentication and RBAC; streaming and durable runs; sandboxed tool workers; MCP integrations; visual workflow editor; OAuth connectors; approvals; schedules; SDK and deployment templates.
+Original documents and extracted data remain in the browser by default. Browser storage can be cleared or evicted, and export/restore is not yet available. Do not treat browser storage as a permanent backup.
 
-See SECURITY.md before deployment.
+See [SECURITY.md](SECURITY.md) before operating a backend deployment.
+
+For isolated Preview setup, required environment variables, Render health
+checks, and migration impact, see
+[docs/preview-deployment.md](docs/preview-deployment.md).
